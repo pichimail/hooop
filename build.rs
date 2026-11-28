@@ -19,7 +19,8 @@ fn main() {
         res.set_icon(icon.to_str().unwrap());
         res.set("ProductName", "Hooop");
         res.set("FileDescription", "Hooop embroidery studio");
-        res.set("CompanyName", "Hooop");
+        res.set("CompanyName", "DamarkamRaavi");
+        res.set("Comments", "Developed and maintained by DamarkamRaavi");
         res.set("LegalCopyright", "Apache-2.0 licensed. See NOTICE.");
         res.set("ProductVersion", env!("CARGO_PKG_VERSION"));
         res.set("FileVersion", env!("CARGO_PKG_VERSION"));
