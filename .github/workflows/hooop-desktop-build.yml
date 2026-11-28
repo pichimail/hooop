@@ -11,6 +11,12 @@ on:
     paths:
       - 'src/studio/agent.rs'
       - 'src/studio/tools.rs'
+      - 'src/studio/about.rs'
+      - 'src/studio/app.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'packaging/macos/Info.plist'
       - '.github/workflows/hooop-desktop-build.yml'
       - '.github/workflows/desktop-reference-check.yml'
   push:
@@ -44,7 +50,11 @@ jobs:
         run: |
           lipo -archs dist/Hooop.app/Contents/MacOS/zigzag-studio | grep -qw arm64
           lipo -archs dist/Hooop.app/Contents/MacOS/zigzag-studio | grep -qw x86_64
-          hdiutil verify dist/Hooop-0.1.6.dmg
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          hdiutil verify "dist/Hooop-$version.dmg"
+          plist=dist/Hooop.app/Contents/Info.plist
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version"
+          /usr/libexec/PlistBuddy -c 'Print :NSHumanReadableCopyright' "$plist" | grep -F 'DamarkamRaavi'
           dist/Hooop.app/Contents/MacOS/zigzag --help >/dev/null
           dist/Hooop.app/Contents/MacOS/zigzag discover --help >/dev/null
           test -f dist/Hooop.app/Contents/Resources/companion/bridge/server.mjs
@@ -103,6 +113,10 @@ jobs:
       - name: Verify real embroidery exports from compiled Windows CLI
         shell: pwsh
         run: |
+          $version = ((Get-Content Cargo.toml | Select-String '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value)
+          $info = (Get-Item dist/Hooop-windows/Hooop.exe).VersionInfo
+          if ($info.CompanyName -ne 'DamarkamRaavi') { throw "Developer metadata mismatch: $($info.CompanyName)" }
+          if ($info.ProductVersion -ne $version -or $info.FileVersion -ne $version) { throw "Executable version mismatch" }
           $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path "dist/Hooop-windows/Hooop.exe"))
           $optionalHeader = [BitConverter]::ToInt32($bytes, 0x3c) + 24
           $subsystem = [BitConverter]::ToUInt16($bytes, $optionalHeader + 68)
