@@ -2621,6 +2621,79 @@ mod tests {
     }
 
     #[test]
+    fn reference_image_to_design_and_export_smoke() {
+        use crate::mcp::Content;
+        let ctx = egui::Context::default();
+        let source = vectorcraft_trace::Raster::from_fn(96, 64, |x, y| {
+            if x > 20 && x < 76 && y > 16 && y < 48 { [24, 120, 80, 255] }
+            else { [255, 255, 255, 255] }
+        }).encode_png();
+        let mut reference = ReferenceImage::from_bytes(&source, &ctx).unwrap();
+        for tool in ReferenceTool::ALL {
+            let mark = ReferenceMark {
+                tool,
+                points: if tool.free() { vec![[0.2,0.2],[0.5,0.65],[0.8,0.3]] } else { vec![[0.2,0.2],[0.8,0.65]] },
+                note: "Recreate the green motif".to_owned(),
+            };
+            assert!(mark.valid());
+            assert!(!mark.paths(Vec2::new(96.0,64.0)).is_empty());
+            reference.checkpoint();
+            reference.marks.push(mark);
+        }
+        reference.undo();
+        assert_eq!(reference.marks.len(), 5);
+        reference.redo();
+        assert_eq!(reference.marks.len(), 6);
+        let mut studio = Studio::with_file(None, None);
+        studio.agent.reference = Some(reference);
+        assert!(studio.run_tool("get_reference_image", &json!({"token":"test-token"})).is_error);
+        studio.agent.reference_consent = true;
+        studio.agent.reference_token = Some("test-token".into());
+        // A short-lived local process stands in for the running provider CLI.
+        #[cfg(windows)]
+        let child = Command::new("cmd.exe").args(["/C", "exit", "0"]).spawn().unwrap();
+        #[cfg(not(windows))]
+        let child = Command::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
+        let (_tx, rx) = std::sync::mpsc::channel();
+        studio.agent.run = Some(Run { child: Arc::new(Mutex::new(child)), rx, stderr: Vec::new() });
+        assert!(studio.run_tool("get_reference_image", &json!({"token":"wrong"})).is_error);
+        let response = studio.run_tool("get_reference_image", &json!({"token":"test-token"}));
+        assert!(!response.is_error, "{response:?}");
+        assert_eq!(response.content.len(), 3);
+        let Content::Text(metadata) = &response.content[0] else { panic!("missing metadata") };
+        for tool in ReferenceTool::ALL { assert!(metadata.contains(tool.label())); }
+        let Content::Image(original) = &response.content[1] else { panic!("missing original") };
+        let Content::Image(marked) = &response.content[2] else { panic!("missing markings") };
+        let plain = zigzag::trace::Image::decode(original).unwrap();
+        let marked = zigzag::trace::Image::decode(marked).unwrap();
+        assert_eq!(plain.size(), marked.size());
+        assert_ne!(plain.rgba(), marked.rgba());
+        // Deterministic mock agent response: use the real design MCP tools and stitch engine.
+        let result = studio.run_tool("add_svg", &json!({
+            "svg": r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30"><ellipse cx="20" cy="15" rx="12" ry="8" fill="#187850"/></svg>"##,
+            "width_mm": 40,
+            "replace": true
+        }));
+        assert!(!result.is_error, "{result:?}");
+        let preview = studio.run_tool("render_preview", &json!({"width_px": 320}));
+        assert!(!preview.is_error, "{preview:?}");
+        assert!(preview.content.iter().any(|c| matches!(c, Content::Image(png) if !png.is_empty())));
+        let check = studio.run_tool("check_design", &json!({}));
+        assert!(!check.is_error, "{check:?}");
+        let folder = std::env::temp_dir().join(format!("hooop-reference-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for ext in ["dst", "pes"] {
+            let path = folder.join(format!("motif.{ext}"));
+            let out = studio.run_tool("export", &json!({"path":path.to_string_lossy()}));
+            assert!(!out.is_error, "{out:?}");
+            assert!(std::fs::metadata(path).unwrap().len() > 100);
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+        studio.agent.stop();
+        assert!(studio.run_tool("get_reference_image", &json!({"token":"test-token"})).is_error);
+    }
+
+    #[test]
     fn reference_coordinates_are_normalized_and_ordered() {
         let rect = Rect::from_min_max(egui::pos2(10.0, 20.0), egui::pos2(110.0, 220.0));
         let a = reference_point(rect, egui::pos2(85.0, 170.0));
