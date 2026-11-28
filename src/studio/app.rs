@@ -1364,6 +1364,36 @@ impl Studio {
                     .inner_margin(egui::Margin::symmetric(10, 0)),
             )
             .show(ui, |ui| self.titlebar(ui));
+        // A separate compact footer keeps the developer credit visible without
+        // crowding the stitch playback and machine controls at narrow widths.
+        egui::Panel::bottom("developer-footer")
+            .exact_size(20.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(pal.toolbar)
+                    .inner_margin(egui::Margin::symmetric(10, 0)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Developed by {}",
+                            crate::about::DEVELOPER
+                        ))
+                        .size(11.0)
+                        .color(pal.secondary),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(concat!("Hooop v", env!("CARGO_PKG_VERSION")))
+                                .size(11.0)
+                                .color(pal.secondary),
+                        );
+                    });
+                });
+            });
         egui::Panel::bottom("statusbar")
             .exact_size(30.0)
             .resizable(false)
