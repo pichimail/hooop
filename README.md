@@ -49,6 +49,23 @@ Visit [Machines & mobile](https://hooop.vercel.app/devices/) to browse profile/h
 
 All core native design and machine-file exports run locally without paid subscriptions. The browser image trace works offline. Optional consent-based provider vision advice requires your own provider API key and may incur usage charges. Machine control and physical sewing have not been certified across different brands.
 
+## Desktop Mark & Generate (preview branch)
+
+Open the native Agent panel (Cmd/Ctrl-K), choose your configured Codex or Claude agent, and use the composer **+** to attach a local reference image. Select Box, Ellipse, Arrow, Pen, Lasso or Highlight; mark the desired areas and give each region an instruction. Zoom and scroll to inspect details. Undo, redo, clear or remove regions without modifying the embroidery document. Approve image sharing before sending the design prompt.
+
+Example: "Recreate the marked flower as a 40 mm editable embroidery motif, use four thread colours, simplify thin details, preview the stitches and check the design."
+
+The agent receives source and marked PNGs plus region geometry and notes through the local MCP bridge. The output uses the existing editable design and stitch tools, not a flattened annotation image. Review the design, hoop fit, density, thread order and preview before exporting PES/DST or other supported formats. Image attachments are local/in-memory until shared with the configured provider; the current preview does not persist them after restarting.
+
+### Desktop preview release acceptance
+
+- In PR CI, both platforms must pass the reference geometry, consent/token, mock-agent design, PNG preview and PES/DST export test.
+- Download the unsigned universal macOS DMG and Windows x64 EXE/ZIP from the successful **Hooop desktop builds** Actions run; verify the attached SHA-256 manifest.
+- On each OS install the preview, open a fresh design, attach a non-sensitive PNG, mark it with each tool, undo/redo, zoom, edit notes and verify the consent gate.
+- Send the example prompt using your configured, vision-capable Codex/Claude CLI; inspect the generated editable objects, verify the actual reference was used and save/export without sewing automatically. Repeat with the other provider if supported.
+- Confirm cancellation/removal and text-only prompts still work. Check a real test stitch on the intended machine before production.
+- Publish a separately versioned release and update website download links only after the native and interactive gates pass. Signing and notarization require the publisher's credentials.
+
 ## Native macOS build
 
 Requires macOS, Rust **1.95 or newer**, Xcode Command Line Tools, and platform dependencies.
