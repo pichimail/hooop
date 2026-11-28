@@ -17,6 +17,9 @@ on:
       - 'Cargo.lock'
       - 'build.rs'
       - 'packaging/macos/Info.plist'
+      - 'packaging/macos/make-app.sh'
+      - 'packaging/licenses/**'
+      - 'THIRD-PARTY-NOTICES.md'
       - '.github/workflows/hooop-desktop-build.yml'
       - '.github/workflows/desktop-reference-check.yml'
   push:
