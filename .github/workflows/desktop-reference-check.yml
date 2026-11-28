@@ -23,5 +23,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Compile native studio
         run: cargo check --locked --features gui,ble --bin zigzag-studio
-      - name: Reference and authorization regression tests
-        run: cargo test --locked --features gui --bin zigzag-studio reference_coordinates_are_normalized_and_ordered
+      - name: Reference geometry, authorization and mock-agent export tests
+        run: cargo test --locked --features gui --bin zigzag-studio reference_
