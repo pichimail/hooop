@@ -173,18 +173,42 @@ struct Run {
     stderr: Vec<String>,
 }
 
-/// A local reference is separate from the stitch document. Markings use normalized
-/// image coordinates, so resizing the preview cannot move the selected region.
-struct ReferenceMark {
-    bounds: [f32; 4],
-    note: String,
+/// Local reference markings stay separate from the stitch document.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ReferenceTool {
+    #[default]
+    Box,
+    Ellipse,
+    Arrow,
+    Pen,
+    Lasso,
+    Highlight,
 }
 
-struct ReferenceImage {
-    image: zigzag::trace::Image,
-    texture: egui::TextureHandle,
-    marks: Vec<ReferenceMark>,
-    draft: Option<[f32; 2]>,
+impl ReferenceTool {
+    const ALL: [Self; 6] = [Self::Box, Self::Ellipse, Self::Arrow, Self::Pen, Self::Lasso, Self::Highlight];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Box => "Box",
+            Self::Ellipse => "Ellipse",
+            Self::Arrow => "Arrow",
+            Self::Pen => "Pen",
+            Self::Lasso => "Lasso",
+            Self::Highlight => "Highlight",
+        }
+    }
+
+    fn free(self) -> bool {
+        matches!(self, Self::Pen | Self::Lasso | Self::Highlight)
+    }
+}
+
+#[derive(Clone)]
+struct ReferenceMark {
+    tool: ReferenceTool,
+    points: Vec<[f32; 2]>,
+    note: String,
 }
 
 fn reference_point(rect: Rect, point: egui::Pos2) -> [f32; 2] {
@@ -198,9 +222,66 @@ fn reference_bounds(a: [f32; 2], b: [f32; 2]) -> [f32; 4] {
     [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]
 }
 
-fn reference_rect(rect: Rect, b: [f32; 4]) -> Rect {
-    let at = |x, y| egui::pos2(rect.left() + rect.width() * x, rect.top() + rect.height() * y);
-    Rect::from_two_pos(at(b[0], b[1]), at(b[2], b[3]))
+impl ReferenceMark {
+    fn bounds(&self) -> [f32; 4] {
+        self.points.iter().fold([1.0, 1.0, 0.0, 0.0], |b, p| {
+            let lo = reference_bounds([b[0], b[1]], *p);
+            let hi = reference_bounds([b[2], b[3]], *p);
+            [lo[0], lo[1], hi[2], hi[3]]
+        })
+    }
+
+    fn valid(&self) -> bool {
+        let b = self.bounds();
+        self.points.len() >= if self.tool == ReferenceTool::Lasso { 3 } else { 2 }
+            && if matches!(self.tool, ReferenceTool::Box | ReferenceTool::Ellipse | ReferenceTool::Lasso) {
+                b[2] - b[0] > 0.005 && b[3] - b[1] > 0.005
+            } else {
+                (b[2] - b[0]).max(b[3] - b[1]) > 0.005
+            }
+    }
+
+    // All renderers share the same geometry in display pixels, including arrowheads.
+    fn paths(&self, size: Vec2) -> Vec<Vec<egui::Pos2>> {
+        if self.points.len() < 2 { return Vec::new(); }
+        let at = |p: [f32; 2]| egui::pos2(p[0] * size.x, p[1] * size.y);
+        let a = at(self.points[0]);
+        let z = at(*self.points.last().unwrap());
+        let b = self.bounds();
+        let r = Rect::from_min_max(at([b[0], b[1]]), at([b[2], b[3]]));
+        match self.tool {
+            ReferenceTool::Box => vec![vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()]],
+            ReferenceTool::Ellipse => vec![(0..=64).map(|i| {
+                let t = std::f32::consts::TAU * i as f32 / 64.0;
+                r.center() + Vec2::new(t.cos() * r.width() / 2.0, t.sin() * r.height() / 2.0)
+            }).collect()],
+            ReferenceTool::Arrow => {
+                let d = z - a;
+                let length = d.length();
+                if length < 0.01 { return Vec::new(); }
+                let u = d / length;
+                let n = Vec2::new(-u.y, u.x);
+                let head = (length * 0.25).clamp(5.0, 20.0).min(length);
+                vec![vec![a, z], vec![z - u * head + n * head * 0.5, z, z - u * head - n * head * 0.5]]
+            }
+            _ => {
+                let mut path: Vec<_> = self.points.iter().copied().map(at).collect();
+                if self.tool == ReferenceTool::Lasso { path.push(a); }
+                vec![path]
+            }
+        }
+    }
+}
+
+struct ReferenceImage {
+    image: zigzag::trace::Image,
+    texture: egui::TextureHandle,
+    marks: Vec<ReferenceMark>,
+    undo: Vec<Vec<ReferenceMark>>,
+    redo: Vec<Vec<ReferenceMark>>,
+    draft: Option<ReferenceMark>,
+    tool: ReferenceTool,
+    zoom: f32,
 }
 
 impl ReferenceImage {
@@ -213,17 +294,38 @@ impl ReferenceImage {
         if bytes.len() as u64 > MAX {
             return Err("Choose an image under 16 MB.".into());
         }
-        let image = zigzag::trace::Image::decode(&bytes).map_err(|e| e.to_string())?;
+        Self::from_bytes(&bytes, ctx)
+    }
+
+    fn from_bytes(bytes: &[u8], ctx: &egui::Context) -> Result<Self, String> {
+        let image = zigzag::trace::Image::decode(bytes).map_err(|e| e.to_string())?;
         let (w, h) = image.size();
         let preview = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], image.rgba());
         let texture = ctx.load_texture("agent-reference", preview, egui::TextureOptions::LINEAR);
-        Ok(Self { image, texture, marks: Vec::new(), draft: None })
+        Ok(Self { image, texture, marks: Vec::new(), undo: Vec::new(), redo: Vec::new(), draft: None, tool: ReferenceTool::default(), zoom: 1.0 })
+    }
+
+    fn checkpoint(&mut self) {
+        if self.undo.len() == 48 { self.undo.remove(0); }
+        self.undo.push(self.marks.clone());
+        self.redo.clear();
+    }
+
+    fn undo(&mut self) {
+        if let Some(previous) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.marks, previous));
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.marks, next));
+        }
     }
 
     fn payload(&self) -> crate::mcp::ToolResult {
         use crate::mcp::{Content, ToolResult};
         let (w, h) = self.image.size();
-        // Bound provider image size while keeping the original aspect ratio.
         let scale = (1024.0 / w.max(h) as f32).min(1.0);
         let (ow, oh) = (((w as f32 * scale).round() as u32).max(1),
                         ((h as f32 * scale).round() as u32).max(1));
@@ -234,73 +336,127 @@ impl ReferenceImage {
             let p = &self.image.rgba()[i..i + 4];
             [p[0], p[1], p[2], p[3]]
         };
-        let original = vectorcraft_trace::Raster::from_fn(ow, oh, pixel).encode_png();
-        let marked = vectorcraft_trace::Raster::from_fn(ow, oh, |x, y| {
-            let nx = x as f32 / ow.max(1) as f32;
-            let ny = y as f32 / oh.max(1) as f32;
-            let tx = 2.0 / ow as f32;
-            let ty = 2.0 / oh as f32;
-            if self.marks.iter().any(|m| {
-                let [x0, y0, x1, y1] = m.bounds;
-                (nx >= x0 - tx && nx <= x1 + tx && ((ny-y0).abs() <= ty || (ny-y1).abs() <= ty))
-                    || (ny >= y0 - ty && ny <= y1 + ty && ((nx-x0).abs() <= tx || (nx-x1).abs() <= tx))
-            }) { [255, 64, 32, 255] } else { pixel(x, y) }
-        }).encode_png();
+        let raster = vectorcraft_trace::Raster::from_fn(ow, oh, pixel);
+        let original = raster.encode_png();
+        let mut marked = raster;
+        // Draw segments directly into the output; no pixel-by-segment search.
+        for mark in &self.marks {
+            let highlight = mark.tool == ReferenceTool::Highlight;
+            let radius = if highlight { 6i32 } else { 2i32 };
+            let mut mask = vec![false; ow as usize * oh as usize];
+            for path in mark.paths(Vec2::new(ow as f32, oh as f32)) {
+                for pair in path.windows(2) {
+                    let d = pair[1] - pair[0];
+                    let steps = d.length().ceil().max(1.0) as usize;
+                    for i in 0..=steps {
+                        let p = pair[0] + d * (i as f32 / steps as f32);
+                        for dy in -radius..=radius {
+                            for dx in -radius..=radius {
+                                if dx*dx + dy*dy > radius*radius { continue; }
+                                let x = p.x.round() as i32 + dx;
+                                let y = p.y.round() as i32 + dy;
+                                if x >= 0 && y >= 0 && x < ow as i32 && y < oh as i32 {
+                                    mask[y as usize * ow as usize + x as usize] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (i, hit) in mask.into_iter().enumerate() {
+                if !hit { continue; }
+                let p = &mut marked.rgba[i*4..i*4+4];
+                if highlight {
+                    p[0] = ((u16::from(p[0]) + 255) / 2) as u8;
+                    p[1] = ((u16::from(p[1]) + 220) / 2) as u8;
+                    p[2] /= 2;
+                    p[3] = p[3].max(160);
+                } else {
+                    p.copy_from_slice(&[255, 64, 32, 255]);
+                }
+            }
+        }
         let metadata: Vec<Value> = self.marks.iter().enumerate().map(|(i, m)| {
-            serde_json::json!({"region": i + 1, "bounds_xyxy": m.bounds, "note": m.note})
+            serde_json::json!({"region": i + 1, "tool": m.tool.label(), "bounds_xyxy": m.bounds(), "points_xy": m.points, "note": m.note})
         }).collect();
         ToolResult {
             content: vec![
-                Content::Text(format!("First image is the source; second is the marked preview. Orange outlines are instructions, not artwork. Coordinates normalized to the original image, top-left origin. Regions: {}", serde_json::json!(metadata))),
+                Content::Text(format!("First image is the source; second is the marked preview. Orange strokes and yellow highlights are instructions, not artwork. Coordinates normalized to the image, top-left origin. Arrow points run from tail to tip; lasso closes. Regions: {}", serde_json::json!(metadata))),
                 Content::Image(original),
-                Content::Image(marked),
+                Content::Image(marked.encode_png()),
             ],
             is_error: false,
         }
     }
 
     fn editor(&mut self, ui: &mut egui::Ui) {
-        let size = self.texture.size_vec2();
-        let factor = (ui.available_width().max(1.0) / size.x).min(320.0 / size.y).min(1.0);
-        let (rect, response) = ui.allocate_exact_size(size * factor, Sense::drag());
-        ui.painter().image(self.texture.id(), rect, Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
-        let pointer = response.interact_pointer_pos().map(|p| reference_point(rect, p));
-        if response.drag_started() && self.marks.len() < 24 {
-            self.draft = pointer;
-        }
-        if response.drag_stopped() {
-            if let (Some(a), Some(b)) = (self.draft.take(), pointer) {
-                let bounds = reference_bounds(a, b);
-                if bounds[2] - bounds[0] > 0.005 && bounds[3] - bounds[1] > 0.005 {
-                    self.marks.push(ReferenceMark { bounds, note: String::new() });
+        ui.horizontal_wrapped(|ui| {
+            for tool in ReferenceTool::ALL {
+                if ui.selectable_label(self.tool == tool, tool.label()).clicked() {
+                    self.tool = tool;
+                    self.draft = None;
                 }
             }
-        }
-        let stroke = Stroke::new(2.0, Color32::from_rgb(255, 64, 32));
-        for (i, m) in self.marks.iter().enumerate() {
-            let r = reference_rect(rect, m.bounds);
-            ui.painter().rect_stroke(r, 0.0, stroke, egui::StrokeKind::Inside);
-            ui.painter().text(r.left_top(), egui::Align2::LEFT_TOP, (i+1).to_string(), egui::FontId::proportional(14.0), Color32::WHITE);
-        }
-        if let (Some(a), Some(b)) = (self.draft, pointer) {
-            ui.painter().rect_stroke(reference_rect(rect, reference_bounds(a,b)), 0.0, stroke, egui::StrokeKind::Inside);
-        }
-        ui.horizontal(|ui| {
-            if ui.add_enabled(!self.marks.is_empty(), egui::Button::new("Undo mark")).clicked() { self.marks.pop(); }
-            if ui.add_enabled(!self.marks.is_empty(), egui::Button::new("Clear marks")).clicked() { self.marks.clear(); }
+            ui.add(egui::Slider::new(&mut self.zoom, 1.0..=3.0).text("Zoom"));
+        });
+        let size = self.texture.size_vec2();
+        let factor = (ui.available_width().max(1.0) / size.x).min(320.0 / size.y).min(1.0) * self.zoom;
+        egui::ScrollArea::both().max_height(360.0).show(ui, |ui| {
+            let (rect, response) = ui.allocate_exact_size(size * factor, Sense::drag());
+            ui.painter().image(self.texture.id(), rect, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            let pointer = response.interact_pointer_pos().map(|p| reference_point(rect, p));
+            if response.drag_started() && self.marks.len() < 24 {
+                if let Some(p) = pointer {
+                    self.draft = Some(ReferenceMark { tool: self.tool, points: vec![p], note: String::new() });
+                }
+            }
+            if (response.dragged() || response.drag_stopped()) && let (Some(draft), Some(p)) = (&mut self.draft, pointer) {
+                if draft.tool.free() {
+                    if draft.points.len() < 512 && draft.points.last().is_some_and(|last| (p[0]-last[0]).abs().max((p[1]-last[1]).abs()) >= 0.002) {
+                        draft.points.push(p);
+                    }
+                } else {
+                    draft.points.truncate(1);
+                    draft.points.push(p);
+                }
+            }
+            if response.drag_stopped() && let Some(mark) = self.draft.take() && mark.valid() {
+                self.checkpoint();
+                self.marks.push(mark);
+            }
+            let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+            for (i, mark) in self.marks.iter().chain(self.draft.iter()).enumerate() {
+                let stroke = if mark.tool == ReferenceTool::Highlight {
+                    Stroke::new(12.0, Color32::from_rgba_unmultiplied(255, 220, 0, 115))
+                } else { Stroke::new(2.0, Color32::from_rgb(255, 64, 32)) };
+                for path in mark.paths(rect.size()) {
+                    painter.add(egui::Shape::line(path.into_iter().map(|p| p + rect.min.to_vec2()).collect(), stroke));
+                }
+                if i < self.marks.len() {
+                    let b = mark.bounds();
+                    let p = rect.min + Vec2::new(b[0]*rect.width(), b[1]*rect.height());
+                    painter.circle_filled(p, 9.0, Color32::from_rgb(192, 52, 24));
+                    painter.text(p, egui::Align2::CENTER_CENTER, (i+1).to_string(), egui::FontId::proportional(11.0), Color32::WHITE);
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() { self.undo(); }
+            if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() { self.redo(); }
+            if ui.add_enabled(!self.marks.is_empty(), egui::Button::new("Clear marks")).clicked() { self.checkpoint(); self.marks.clear(); }
             ui.label(format!("{} / 24 regions", self.marks.len()));
         });
         let mut remove = None;
         egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
             for (i, mark) in self.marks.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.label(format!("Region {}", i + 1));
-                    ui.add(egui::TextEdit::singleline(&mut mark.note).char_limit(300).hint_text("What should happen here?"));
+                    ui.label(format!("{} · {}", i + 1, mark.tool.label()));
+                    ui.add(egui::TextEdit::singleline(&mut mark.note).char_limit(300).hint_text("Instruction"));
                     if ui.button("Remove").clicked() { remove = Some(i); }
                 });
             }
         });
-        if let Some(i) = remove { self.marks.remove(i); }
+        if let Some(i) = remove { self.checkpoint(); self.marks.remove(i); }
     }
 }
 
@@ -472,7 +628,7 @@ impl AgentState {
             let mut done = false;
             egui::Window::new("Mark reference image").collapsible(false).open(&mut open)
                 .default_width(480.0).show(ui.ctx(), |ui| {
-                    ui.label("Drag boxes over motifs or areas, then add instructions for each.");
+                    ui.label("Choose a marking tool, drag over the reference and add instructions for each region.");
                     if let Some(reference) = self.reference.as_mut() { reference.editor(ui); }
                     ui.separator();
                     ui.checkbox(&mut self.reference_consent, "Allow the selected AI agent to receive this image and markings when I send a prompt.");
