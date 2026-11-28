@@ -6,6 +6,8 @@ use crate::app::Studio;
 use eframe::egui;
 
 /// Hooop's home: the source, the releases and the issues.
+pub const DEVELOPER: &str = "DamarkamRaavi";
+
 pub const GITHUB_URL: &str = "https://github.com/pichimail/hooop";
 
 impl Studio {
@@ -29,6 +31,8 @@ impl Studio {
                         env!("CARGO_PKG_VERSION")
                     ),
                 );
+                dialog::body(ui, &format!("Developed and maintained by {DEVELOPER}"));
+                dialog::body(ui, "Apache-2.0 · Original project and third-party credits in NOTICE.");
                 ui.add_space(crate::theme::space::S);
                 if ui
                     .link(egui::RichText::new("github.com/pichimail/hooop").size(13.0))
