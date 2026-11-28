@@ -373,6 +373,12 @@ pub fn tool_specs() -> Value {
             "annotations": { "readOnlyHint": true }
         }),
         json!({
+            "name": "get_reference_image",
+            "description": "Read the reference image and marked regions for the current consented in-app AI turn. Pass the per-turn token included in the user's prompt. Returns source PNG, marked PNG and normalized region notes. Does not modify the document.",
+            "inputSchema": { "type": "object", "properties": { "token": { "type": "string" } }, "required": ["token"] },
+            "annotations": { "readOnlyHint": true }
+        }),
+        json!({
             "name": "get_annotations",
             "description": "The notes the person pinned on the canvas, still to be dealt with: each one's number, what it says, where (a point, or a box, in mm from the hoop center), the objects it's on, and whether it's new or was sent with an earlier request.",
             "inputSchema": { "type": "object", "properties": {} },
@@ -692,6 +698,7 @@ fn only_reads(name: &str) -> bool {
             | "list_documents"
             | "list_machines"
             | "get_annotations"
+            | "get_reference_image"
     )
 }
 
@@ -1136,6 +1143,9 @@ impl Studio {
     pub fn run_tool(&mut self, name: &str, args: &Value) -> ToolResult {
         if let Err(e) = check_args(name, args) {
             return ToolResult::error(e);
+        }
+        if name == "get_reference_image" {
+            return self.agent.get_reference(args);
         }
         // Inside a batch, only a step that reads the stitches waits for them.
         let reads = matches!(
