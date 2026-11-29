@@ -1,0 +1,98 @@
+name: Publish Hooop 0.1.7 verified preview
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-v0.1.7-preview.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: hooop-v017-preview-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: '46123524957'
+      TESTED_SHA: d826317a5f5aed482d1fbf8a301ead767ffcec89
+      TAG: v0.1.7-universal.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify provenance and download successful build artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$TESTED_SHA" HEAD
+          test "$(gh run view "$BUILD_RUN" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$BUILD_RUN" --json headSha --jq .headSha)" = "$TESTED_SHA"
+          gh run download "$BUILD_RUN" -n Hooop-macOS-unsigned -D "$RUNNER_TEMP/mac"
+          gh run download "$BUILD_RUN" -n Hooop-Windows-x64-unsigned -D "$RUNNER_TEMP/win"
+          mkdir -p "$RUNNER_TEMP/release"
+          mac_manifest="$(find "$RUNNER_TEMP/mac" -name Hooop-macOS-SHA256SUMS.txt -type f)"
+          win_manifest="$(find "$RUNNER_TEMP/win" -name Hooop-Windows-SHA256SUMS.txt -type f)"
+          test -f "$mac_manifest"
+          test -f "$win_manifest"
+          (cd "$(dirname "$mac_manifest")" && sha256sum -c "$(basename "$mac_manifest")")
+          (cd "$(dirname "$win_manifest")" && sha256sum -c "$(basename "$win_manifest")")
+          cp "$(dirname "$mac_manifest")/Hooop-0.1.7.dmg" "$RUNNER_TEMP/release/Hooop-Universal-macOS-Intel-AppleSilicon.dmg"
+          cp "$(dirname "$win_manifest")/Hooop-Windows-x64.exe" "$RUNNER_TEMP/release/Hooop-Universal-Windows.exe"
+          cp "$(dirname "$win_manifest")/Hooop-windows-x64.zip" "$RUNNER_TEMP/release/Hooop-Universal-Windows-complete.zip"
+          cd "$RUNNER_TEMP/release"
+          sha256sum *.dmg *.exe *.zip > Hooop-Universal-SHA256SUMS.txt
+      - name: Publish verified unsigned preview assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          if gh release view "$TAG" --json isDraft >/dev/null 2>&1; then
+            test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
+            test "$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)" = "$TESTED_SHA"
+          else
+            gh release create "$TAG" --draft --prerelease --target "$TESTED_SHA" --title "Hooop 0.1.7 Universal Preview" --notes "Verified unsigned desktop preview. Includes Mark & Generate, six annotation tools, and DamarkamRaavi developer credit. macOS universal and Windows x64. Automated build, annotation, metadata, and embroidery export checks passed. Live AI generation and physical sewing are not certified. Review SHA-256 checksums; signing and notarization remain outstanding."
+          fi
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then
+            gh release upload "$TAG" Hooop-Universal-macOS-Intel-AppleSilicon.dmg Hooop-Universal-Windows.exe Hooop-Universal-Windows-complete.zip Hooop-Universal-SHA256SUMS.txt --clobber
+          fi
+          mkdir -p "$RUNNER_TEMP/verify"
+          gh release download "$TAG" --pattern 'Hooop-Universal-*' --dir "$RUNNER_TEMP/verify"
+          (cd "$RUNNER_TEMP/verify" && sha256sum -c Hooop-Universal-SHA256SUMS.txt)
+          for file in Hooop-Universal-macOS-Intel-AppleSilicon.dmg Hooop-Universal-Windows.exe Hooop-Universal-Windows-complete.zip Hooop-Universal-SHA256SUMS.txt; do
+            cmp "$file" "$RUNNER_TEMP/verify/$file"
+          done
+          gh release edit "$TAG" --draft=false --prerelease
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
+      - name: Update landing-page downloads only after verified publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git pull --ff-only origin main
+          python3 - <<'PY'
+          from pathlib import Path
+          pages = [Path('web/index.html'), Path('web/studio/index.html'), Path('web/guide/index.html'), Path('web/devices/index.html')]
+          for p in pages:
+              s = p.read_text()
+              s = s.replace('v0.1.6-universal.1', 'v0.1.7-universal.1').replace('v0.1.6 UNIVERSAL PREVIEW', 'v0.1.7 UNIVERSAL PREVIEW')
+              s = s.replace('29.5 MB DMG', 'DMG').replace('21.8 MB EXE', 'EXE')
+              assert 'v0.1.7-universal.1' in s and 'v0.1.6-universal.1' not in s
+              p.write_text(s)
+          p = Path('README.md')
+          p.write_text(p.read_text().replace('v0.1.6-universal.1', 'v0.1.7-universal.1'))
+          p = Path('web/sw.js')
+          s = p.read_text()
+          p.write_text(s.replace("hooop-static-v5", "hooop-static-v6"))
+          PY
+          git add web/index.html web/studio/index.html web/guide/index.html web/devices/index.html web/sw.js README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "release(web): link verified Hooop 0.1.7 desktop downloads"
+            git push origin HEAD:main
+          fi
