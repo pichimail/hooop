@@ -1,0 +1,27 @@
+name: Desktop reference image checks
+on:
+  pull_request:
+    paths:
+      - 'src/studio/**'
+      - 'src/trace.rs'
+      - 'Cargo.*'
+      - '.github/workflows/desktop-reference-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop-reference:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compile native studio
+        run: cargo check --locked --features gui,ble --bin zigzag-studio
+      - name: Reference geometry, authorization and mock-agent export tests
+        run: cargo test --locked --features gui --bin zigzag-studio reference_

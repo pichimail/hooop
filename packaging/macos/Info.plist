@@ -31,6 +31,6 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Hooop uses Bluetooth to send designs to your Brother Skitch embroidery machine.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Hooop</string>
+	<string>Hooop · Developed and maintained by DamarkamRaavi · See NOTICE for attribution</string>
 </dict>
 </plist>
