@@ -27,6 +27,7 @@ pub enum Icon {
     Send,
     ViewOptions,
     Plus,
+    Attach,
     Minus,
     ArrowUp,
     ArrowDown,
@@ -826,6 +827,11 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, c: Color32) {
                 line(&[(0.08, y), (0.92, y)]);
                 p.circle_filled(at(x, y), side * 0.1, c);
             }
+        }
+        Icon::Attach => {
+            let stroke = Stroke::new(w.max(1.6), c);
+            p.line_segment([at(0.5, 0.06), at(0.5, 0.94)], stroke);
+            p.line_segment([at(0.06, 0.5), at(0.94, 0.5)], stroke);
         }
         Icon::Plus => {
             line(&[(0.5, 0.15), (0.5, 0.85)]);

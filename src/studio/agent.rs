@@ -407,12 +407,19 @@ impl ReferenceImage {
                     self.draft = None;
                 }
             }
-            ui.add(egui::Slider::new(&mut self.zoom, 1.0..=3.0).text("Zoom"));
+            ui.add(egui::Slider::new(&mut self.zoom, 1.0..=3.0).fixed_decimals(1).suffix("×").text("Zoom"));
         });
         let size = self.texture.size_vec2();
-        let factor = (ui.available_width().max(1.0) / size.x).min(320.0 / size.y).min(1.0) * self.zoom;
-        egui::ScrollArea::both().id_salt("attachment-canvas").max_height(360.0).show(ui, |ui| {
-            let (rect, response) = ui.allocate_exact_size(size * factor, Sense::drag());
+        let width = ui.available_width().max(1.0);
+        let height = (ui.ctx().content_rect().height() - 365.0).clamp(130.0, 350.0);
+        let factor = (width / size.x).min(height / size.y).min(4.0) * self.zoom;
+        egui::ScrollArea::both().id_salt("attachment-canvas").max_height(height).show(ui, |ui| {
+            let img_size = size * factor;
+            let display = img_size.max(Vec2::new(width, height));
+            let (canvas, _) = ui.allocate_exact_size(display, Sense::hover());
+            ui.painter().rect_filled(canvas, 6.0, pal_ui(ui).desk);
+            let rect = Rect::from_center_size(canvas.center(), img_size);
+            let response = ui.interact(rect, ui.scope_id().with("mark"), Sense::drag());
             ui.painter().image(self.texture.id(), rect, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
             let pointer = response.interact_pointer_pos().map(|p| reference_point(rect, p));
             if response.drag_started() && self.marks.len() < 24 {
@@ -1878,6 +1885,7 @@ impl Studio {
             Stroke::new(1.0, p.separator),
         );
         // The comments pinned on the canvas, as an attachment to the prompt.
+        ui.add_space(7.0);
         let notes_act = self.notes_list(ui);
         let a = &mut self.agent;
         a.suggestions(ui, &ideas);
@@ -1943,7 +1951,7 @@ impl Studio {
                         |ui| {
                             attach = crate::theme::icon_button(
                                 ui,
-                                Icon::Plus,
+                                Icon::Attach,
                                 "Attach files",
                                 false,
                                 28.0,
@@ -2881,6 +2889,10 @@ mod tests {
         h.run_steps(4);
         assert!(h.state().agent.prompt.contains("2 mm gold beads"));
         assert!(!h.state().agent.running());
+        h.key_press_modifiers(egui::Modifiers::SHIFT, Key::Enter);
+        h.run_steps(4);
+        assert!(h.state().agent.prompt.contains('\n'));
+        assert_eq!(h.state().agent.log.len(), 1, "Shift-Enter must not send");
     }
 
     #[test]
@@ -2891,6 +2903,7 @@ mod tests {
         h.state_mut().dock.reveal(PanelId::Agent);
         h.state_mut().agent.prompt = "Draft".into();
         h.run_steps(10);
+        let width = h.get_by_label("Agent panel").rect().width();
         let add = h.get_by_label("Attach files").rect();
         assert!(add.width() >= 24.0 && add.bottom() < 900.0);
         assert!(h.get_by_label("Bead edging").rect().top() < add.top());
@@ -2930,6 +2943,10 @@ mod tests {
         assert_eq!(h.state().agent.attachments.len(), 1);
         assert!(!h.state().agent.reference_consent);
         assert!(h.query_by_label("View badge.svg").is_some());
+        assert!(
+            (h.get_by_label("Agent panel").rect().width() - width).abs() < 1.0,
+            "An attachment must not expand the dock"
+        );
     }
 
     #[test]

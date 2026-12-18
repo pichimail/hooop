@@ -98,7 +98,10 @@ impl Studio {
                 .count();
             if warnings > 0 {
                 add(
-                    &format!("Review {warnings} issues"),
+                    &format!(
+                        "Review {warnings} issue{}",
+                        if warnings == 1 { "" } else { "s" }
+                    ),
                     "Check the current warnings, fix the stitch and hoop problems while preserving the motif, then show what changed.",
                 );
             }
@@ -173,7 +176,12 @@ impl AgentState {
             .iter()
             .filter(|e| matches!(e, Entry::You(_)))
             .count();
-        let start = (self.idea_page * 2 + turns.saturating_sub(1)) % ideas.len();
+        let offset = if self.attachments.is_empty() {
+            turns.saturating_sub(1)
+        } else {
+            0
+        };
+        let start = (self.idea_page * 2 + offset) % ideas.len();
         let pal = pal_ui(ui);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -205,5 +213,6 @@ impl AgentState {
                 self.idea_page = (self.idea_page + 1) % ideas.len();
             }
         });
+        ui.add_space(6.0);
     }
 }

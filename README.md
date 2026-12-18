@@ -65,9 +65,9 @@ The provider can read the image previews with their marks and notes, and the ful
 
 1. Select a visible, unlocked object and turn on **Stitch → Beadwork**. Use **Outline** on paths and borders or **Fill** inside closed areas. Holes are preserved.
 2. Choose diameter (0.5–12 mm), edge gap (0–30 mm) and color. The layout follows geometry edits and updates the count. Save the editable SVG to keep the settings. The agent can also apply them. Try “Add a row of 2 mm gold beads around the selected petals with a 0.5 mm gap, check hoop clearance and show the count.”
-3. Review crowding and hoop warnings. **Export bead positions** writes a CSV of visible bead centres in mm from the hoop centre, positive right and down. The worksheet includes a materials list. If the planner reaches its 20,000-bead or processing limit, increase spacing or reduce the area before exporting CSV.
+3. Review crowding and hoop warnings. **Export bead positions** writes a CSV of visible bead centres in mm from the hoop centre, positive right and down. The worksheet includes a materials list and a full-size placement guide. Print at 100% and verify the 20 mm calibration line. If the planner reaches its 20,000-bead or processing limit, increase spacing or reduce the area before exporting CSV.
 
-This is a guide for placing beads by hand after stitching. Machine files remain thread-only. There are no automatic bead feeder commands. The CLI accepts `.csv` alongside the usual outputs, for example `zigzag convert motif.svg -o positions.csv -o proof.png -o motif.pes`.
+Try [the sample neckline](examples/beadwork.svg) to see both modes. This is a guide for placing beads by hand after stitching. Machine files remain thread-only. There are no automatic bead feeder commands. The CLI accepts `.csv` alongside the usual outputs, for example `zigzag convert motif.svg -o positions.csv -o proof.png -o motif.pes`.
 
 ### Desktop preview release acceptance
 

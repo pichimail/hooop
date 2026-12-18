@@ -45,13 +45,7 @@ impl Default for PreviewOptions {
 }
 
 pub fn write_svg(d: &Design, opt: &PreviewOptions) -> String {
-    let mut b = d.bounds();
-    for bead in &d.beadwork.beads {
-        let r = bead.diameter_mm * 5.0;
-        let delta = crate::geom::P::new(r, r);
-        b.add(bead.at - delta);
-        b.add(bead.at + delta);
-    }
+    let b = d.finished_bounds();
     let pad = 30.0;
     let (mut x0, mut y0, mut x1, mut y1) = if b.is_empty() {
         (-pad, -pad, pad, pad)

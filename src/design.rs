@@ -5377,6 +5377,19 @@ impl Design {
         b
     }
 
+    /// Finished size for previews and printed sheets. Machine writers use
+    /// stitch-only bounds so their registration and movement stay unchanged.
+    pub fn finished_bounds(&self) -> Bounds {
+        let mut bounds = self.bounds();
+        for bead in &self.beadwork.beads {
+            let r = bead.diameter_mm * 5.0;
+            let delta = P::new(r, r);
+            bounds.add(bead.at - delta);
+            bounds.add(bead.at + delta);
+        }
+        bounds
+    }
+
     /// Move the design so its bounding box is centered on the origin.
     pub fn center(&mut self) {
         let c = self.bounds().center();

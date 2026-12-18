@@ -376,6 +376,13 @@ mod tests {
         assert!(preview::write_svg(&design, &Default::default()).contains("#c49749"));
         let sheet = crate::formats::worksheet::html(&design, &Default::default()).unwrap();
         assert!(sheet.contains("25 beads") && sheet.contains("#C49749"));
+        assert!(sheet.contains("20 mm scale check"));
+        assert_eq!(sheet.matches("transform=\"translate(").count(), 25);
+        let mut unfinished = design.clone();
+        unfinished.beadwork.truncated = true;
+        let partial = crate::formats::worksheet::html(&unfinished, &Default::default()).unwrap();
+        assert!(!partial.contains("Bead placement guide"));
+        assert!(partial.contains("Partial layout"));
     }
 
     #[test]

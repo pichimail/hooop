@@ -262,35 +262,43 @@ impl AgentState {
                         }
                     });
                 }
-            });
-            if self.attachments.len() == 1 {
-                let a = &self.attachments[0];
-                let extra = match &a.preview {
-                    Preview::Image(img) => format!(
-                        "{} × {} · {} marks",
-                        img.image.size().0,
-                        img.image.size().1,
-                        img.marks.len()
-                    ),
-                    Preview::Text(_) => format!("{} bytes", a.bytes),
-                };
-                ui.horizontal(|ui| {
-                    let w = (ui.available_width() - 114.0).max(36.0);
-                    if ui
-                        .add_sized(
-                            [w, 16.0],
-                            egui::Label::new(egui::RichText::new(&a.name).small())
+                if let [a] = self.attachments.as_slice() {
+                    let extra = match &a.preview {
+                        Preview::Image(img) => {
+                            let (w, h) = img.image.size();
+                            match img.marks.len() {
+                                0 => format!("{w} × {h}"),
+                                1 => format!("{w} × {h} · 1 mark"),
+                                n => format!("{w} × {h} · {n} marks"),
+                            }
+                        }
+                        Preview::Text(_) => format!("{} bytes", a.bytes),
+                    };
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        if ui
+                            .add(
+                                egui::Label::new(
+                                    egui::RichText::new(&a.name).size(12.5).color(pal.text),
+                                )
                                 .truncate()
                                 .sense(Sense::click()),
-                        )
-                        .on_hover_text(&a.name)
-                        .clicked()
-                    {
-                        self.viewer = Some(0);
-                    }
-                    ui.label(egui::RichText::new(extra).small().color(pal.secondary));
-                });
-            }
+                            )
+                            .on_hover_text(&a.name)
+                            .clicked()
+                        {
+                            self.viewer = Some(0);
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(extra).small().color(pal.secondary),
+                            )
+                            .truncate(),
+                        );
+                    });
+                }
+            });
+            ui.add_space(6.0);
         });
         if let Some(i) = remove {
             self.remove_attachment(i);
@@ -307,36 +315,59 @@ impl AgentState {
         }
         let mut open = true;
         let mut done = false;
-        egui::Window::new("Attachment viewer").id(egui::Id::unique("hooop-agent-attachment-viewer"))
-            .collapsible(false).open(&mut open).default_width(540.0)
-            .max_height((ui.ctx().content_rect().height()-80.0).max(180.0)).vscroll(true)
-            .show(ui.ctx(),|ui| {
+        let screen = ui.ctx().content_rect();
+        let max_size = (screen.size() - Vec2::new(48.0, 88.0)).max(Vec2::new(230.0, 180.0));
+        egui::Window::new("Attachment viewer")
+            .id(egui::Id::unique("hooop-agent-attachment-viewer"))
+            .collapsible(false)
+            .open(&mut open)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(screen.center())
+            .default_size(Vec2::new(624.0, 628.0).min(max_size))
+            .max_size(max_size)
+            .vscroll(true)
+            .show(ui.ctx(), |ui| {
                 ui.horizontal(|ui| {
-                    if count>1 {
-                        if icon_button(ui,Icon::ChevronLeft,"Previous attachment",false,24.0).clicked() {index=(index+count-1)%count;}
-                        ui.label(format!("{} / {count}",index+1));
-                        if icon_button(ui,Icon::ChevronRight,"Next attachment",false,24.0).clicked() {index=(index+1)%count;}
+                    if count > 1 {
+                        if icon_button(ui, Icon::ChevronLeft, "Previous attachment", false, 24.0).clicked() {
+                            index = (index + count - 1) % count;
+                        }
+                        ui.label(format!("{} / {count}", index + 1));
+                        if icon_button(ui, Icon::ChevronRight, "Next attachment", false, 24.0).clicked() {
+                            index = (index + 1) % count;
+                        }
                     }
-                    ui.add(egui::Label::new(egui::RichText::new(&self.attachments[index].name).strong()).truncate());
+                    let name = &self.attachments[index].name;
+                    ui.add(egui::Label::new(egui::RichText::new(name).strong()).truncate()).on_hover_text(name);
                 });
-                ui.push_id(("attachment-content",index),|ui| {
+                ui.push_id(("attachment-content", index), |ui| {
                     match &mut self.attachments[index].preview {
                         Preview::Image(img) => img.editor(ui),
                         Preview::Text(body) => {
-                            egui::ScrollArea::vertical().id_salt("attachment-text").max_height(360.0).show(ui,|ui| {
-                                ui.add(egui::Label::new(egui::RichText::new(body.as_str()).monospace()).wrap().selectable(true));
+                            egui::ScrollArea::vertical().id_salt("attachment-text").max_height(360.0).show(ui, |ui| {
+                                let text = egui::RichText::new(body.as_str()).monospace();
+                                ui.add(egui::Label::new(text).wrap().selectable(true));
                             });
                         }
                     }
                 });
                 ui.separator();
                 let provider = self.kind.name();
-                ui.checkbox(&mut self.reference_consent,format!("Share all {count} attachments and marks with {provider} on the next send."));
-                if self.reference_consent { self.reference_error = None; }
-                ui.label(egui::RichText::new("Images and designs are shared as previews. Text files are shared in full. Provider charges may apply.").small().color(pal.secondary));
+                let what = if count == 1 { "this file".into() } else { format!("all {count} files") };
+                let label = format!("Share {what} and any marks with {provider} on the next send");
+                ui.checkbox(&mut self.reference_consent, label);
+                if self.reference_consent {
+                    self.reference_error = None;
+                }
+                let note = "Images and designs are shared as previews. Text files are shared in full. Provider charges may apply.";
+                ui.label(egui::RichText::new(note).small().color(pal.secondary));
                 ui.horizontal(|ui| {
-                    done=ui.button("Done").clicked();
-                    if ui.button("Remove attachment").clicked(){remove=Some(index);}
+                    if ui.button("Remove attachment").clicked() {
+                        remove = Some(index);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        done = ui.button("Done").clicked();
+                    });
                 });
             });
         if let Some(i) = remove {
@@ -344,5 +375,36 @@ impl AgentState {
         } else {
             self.viewer = (open && !done).then_some(index);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reference_rejects_invalid_files_and_limits_the_number_shared() {
+        let ctx = egui::Context::default();
+        let mut state = AgentState::default();
+        let folder = std::env::temp_dir().join(format!("hooop-file-check-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("brief.txt");
+        for invalid in [vec![], vec![0, 1], vec![0xff], vec![b'a'; TEXT_LIMIT + 1]] {
+            std::fs::write(&path, invalid).unwrap();
+            state.attach_path(&path, &ctx);
+            assert!(state.attachments.is_empty());
+            assert!(state.reference_error.is_some());
+        }
+        std::fs::write(&path, "Use three matching threads").unwrap();
+        for _ in 0..MAX_FILES {
+            state.attach_path(&path, &ctx);
+        }
+        assert!(state.reference_error.is_none());
+        state.attach_path(&path, &ctx);
+        assert!(state.reference_error.is_some());
+        assert_eq!(state.attachments.len(), MAX_FILES);
+        state.new_chat();
+        assert!(state.attachments.is_empty() && state.viewer.is_none());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
