@@ -116,6 +116,30 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
             objects.join(", ")
         );
     }
+    let mut beads = String::new();
+    if !d.beadwork.beads.is_empty() {
+        let mut inventory = std::collections::BTreeMap::new();
+        for b in &d.beadwork.beads {
+            *inventory
+                .entry((b.color, (b.diameter_mm * 1000.0).round() as u32))
+                .or_insert(0usize) += 1;
+        }
+        let _ = write!(
+            beads,
+            "<h2>Hand beadwork · {} beads</h2><p>Place after stitching. Machine files contain thread only.</p>",
+            d.beadwork.beads.len()
+        );
+        if d.beadwork.truncated {
+            beads.push_str("<strong>Partial layout. Reduce bead count before finishing.</strong>");
+        }
+        for (([r, g, b], diameter), count) in inventory {
+            let _ = write!(
+                beads,
+                "<div>{count} × {} mm · #{r:02X}{g:02X}{b:02X}</div>",
+                crate::params::fmt_num(diameter as f64 / 1000.0)
+            );
+        }
+    }
     let hoop = info
         .hoop
         .as_ref()
@@ -149,7 +173,7 @@ td.n, td.r {{ font-variant-numeric: tabular-nums; }} td.r {{ text-align: right; 
 @media print {{ body {{ margin: 0; }} }}
 </style></head><body>
 <h1>{title}</h1>
-<div class="sub">Production worksheet · ZigZag</div>
+<div class="sub">Production worksheet · Hooop</div>
 <div class="top">
 <img alt="Stitch preview" src="data:image/png;base64,{img}">
 <dl>
@@ -166,6 +190,7 @@ td.n, td.r {{ font-variant-numeric: tabular-nums; }} td.r {{ text-align: right; 
 <thead><tr><th>#</th><th>Color</th><th>Brother</th><th>Janome</th><th class=r>Stitches</th><th>Sews</th></tr></thead>
 <tbody>{rows}</tbody>
 </table>
+{beads}
 <p class="note">Thread names are the nearest match in each brand's standard palette; check against your spools. Center the hoop on the design's center mark.</p>
 </body></html>
 "#,

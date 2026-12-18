@@ -21,6 +21,7 @@
 //!   style=S    satin top stitches: satin, s (S-stitch) or zigzag
 //!   colors=LIST  multicolor satin: thread colors across the column (RRGGBB+RRGGBB…)
 //!   sett=LIST  tartan stripes: COLOR:MM+COLOR:MM… (mirrored to a symmetric sett)
+//!   beads=outline:2:0.5:c49749   layout, diameter and edge gap in mm, RGB
 //!   cell=MM    cross-stitch cell size
 //!   ss=0|1     short stitches on tight satin curves
 //!   lean=DEG   satin stitches lean this far from square across (−60 to 60)
@@ -149,6 +150,8 @@ pub const MAX_LEAN: f64 = 60.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Params {
+    /// Independent of stitch type. None means no manual embellishments.
+    pub beads: Option<crate::beads::Spec>,
     pub kind: Option<Kind>,
     pub angle: Option<f64>,
     pub spacing: Option<f64>,
@@ -484,6 +487,7 @@ impl Params {
     /// `self` is the parent; values set on `child` win.
     pub fn merged(&self, child: &Params) -> Params {
         Params {
+            beads: child.beads.or(self.beads),
             kind: child.kind.or(self.kind),
             angle: child.angle.or(self.angle),
             spacing: child.spacing.or(self.spacing),
@@ -641,6 +645,7 @@ impl Params {
                     .collect();
                 self.sett = st.filter(|s| !s.is_empty());
             }
+            "beads" => self.beads = crate::beads::Spec::parse(v),
             "cell" => self.cell = num.filter(|v| *v >= 1.0),
             "stop" => self.stop = flag,
             _ => {}
@@ -652,6 +657,9 @@ impl Params {
         let mut t = Vec::new();
         if let Some(k) = self.kind {
             t.push(k.name().to_string());
+        }
+        if let Some(beads) = self.beads {
+            t.push(beads.token());
         }
         if self.border == Some(true) {
             t.push("border".into());
@@ -756,7 +764,7 @@ pub fn fmt_num(v: f64) -> String {
 
 pub fn parse_hex(v: &str) -> Option<[u8; 3]> {
     let h = v.trim_start_matches('#');
-    if h.len() != 6 {
+    if h.len() != 6 || !h.is_ascii() {
         return None;
     }
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();

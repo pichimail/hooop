@@ -22,7 +22,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Convert an SVG (or a PNG, JPEG, WebP, GIF, BMP or TIFF logo, traced first). Output format comes from each file extension:
-    /// .pes .dst .exp .jef .vp3 .pec .pen (Skitch stream), .svg or .png (stitch preview), .html (worksheet).
+    /// .pes .dst .exp .jef .vp3 .pec .pen (Skitch stream), .svg or .png (stitch preview), .html (worksheet), .csv (bead positions).
     Convert {
         input: PathBuf,
         #[arg(short, long = "out", required = true)]
@@ -366,10 +366,15 @@ fn write_output(doc: &Document, d: &Design, path: &Path, hoop: (f64, f64)) -> Re
             };
             zigzag::formats::worksheet::html(d, &info)?.into_bytes()
         }
+        "csv" => {
+            anyhow::ensure!(!d.beadwork.truncated, "Bead placement limit reached");
+            anyhow::ensure!(!d.beadwork.beads.is_empty(), "No visible beads to export");
+            d.beadwork.csv().into_bytes()
+        }
         "svg" => preview::write_svg(d, &preview::PreviewOptions { hoop_mm: Some(hoop), ..Default::default() }).into_bytes(),
         "png" => preview::render_png(d, &preview::PreviewOptions { hoop_mm: Some(hoop), ..Default::default() }, 1200)?,
         other => zigzag::formats::write_format_with(d, other, &doc.settings.export_options())
-            .map_err(|_| anyhow::anyhow!("unknown output format '.{other}' (use .pes .dst .exp .jef .vp3 .pec .pen .svg .png, or .html for a worksheet)"))?,
+            .map_err(|_| anyhow::anyhow!("unknown output format '.{other}' (use .pes .dst .exp .jef .vp3 .pec .pen .svg .png .csv, or .html for a worksheet)"))?,
     };
     std::fs::write(path, bytes)?;
     eprintln!("wrote {}", path.display());

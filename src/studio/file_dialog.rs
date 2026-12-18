@@ -25,6 +25,7 @@ use crate::app::Studio;
 pub(crate) enum Then {
     Open,
     Place,
+    Attach,
     SaveAs,
     Export(&'static str),
 }
@@ -182,6 +183,13 @@ impl Studio {
         match p.then {
             Then::Open => self.load(&path),
             Then::Place => self.place_svg(&path),
+            Then::Attach => {
+                if let Some(ctx) = &self.egui_ctx {
+                    self.agent.attach_path(&path, ctx);
+                    ctx.request_repaint();
+                }
+                return;
+            }
             Then::SaveAs => self.save(Some(&path)),
             Then::Export(ext) => {
                 self.status = match self.export_to(ext, &path) {

@@ -36,6 +36,8 @@ pub struct Block {
 
 #[derive(Clone, Debug, Default)]
 pub struct Design {
+    /// Hand-applied bead positions. Never serialized as machine commands.
+    pub beadwork: crate::beads::Layout,
     pub name: String,
     pub blocks: Vec<Block>,
     /// Stitches each input shape contributed (same order as the input).
@@ -2849,6 +2851,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
     };
     let mut used = std::collections::HashSet::new();
     let mut design = Design {
+        beadwork: crate::beads::plan(shapes),
         name: name.to_string(),
         blocks: Vec::new(),
         per_shape: vec![0; shapes.len()],
@@ -5377,6 +5380,9 @@ impl Design {
     /// Move the design so its bounding box is centered on the origin.
     pub fn center(&mut self) {
         let c = self.bounds().center();
+        for bead in &mut self.beadwork.beads {
+            bead.at = bead.at - c;
+        }
         for blk in &mut self.blocks {
             for r in &mut blk.runs {
                 for p in &mut r.pts {
@@ -5510,6 +5516,13 @@ impl Design {
         {
             return false;
         }
+        let before = self.beadwork.beads.len();
+        self.beadwork.beads.retain(|b| !gone.contains(&b.shape));
+        for &i in gone {
+            if let Some(n) = self.beadwork.counts.get_mut(i) {
+                *n = 0;
+            }
+        }
         self.split_shapes(gone);
         // Now every block is theirs or the others'.
         let keep: Vec<bool> = self
@@ -5518,7 +5531,7 @@ impl Design {
             .map(|runs| !runs.iter().flatten().any(|(_, s)| gone.contains(s)))
             .collect();
         if keep.iter().all(|k| *k) {
-            return false;
+            return before != self.beadwork.beads.len();
         }
         let mut k = keep.iter();
         self.blocks.retain(|_| *k.next().unwrap());

@@ -4,6 +4,7 @@
 //! → [`formats`] writers (PES, DST, PEN, preview) → optional upload to a
 //! Brother Skitch over Bluetooth ([`machine`], `ble` feature).
 
+pub mod beads;
 pub mod bezier;
 pub mod boolean;
 pub mod checks;

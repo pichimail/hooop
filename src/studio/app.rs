@@ -773,6 +773,12 @@ impl Studio {
     /// worker is still planning: the stitches stay with their objects).
     pub(crate) fn shift_planned(&mut self, indices: &[usize], m: zigzag::geom::Affine) {
         let mut any = false;
+        for bead in &mut self.design.beadwork.beads {
+            if indices.contains(&bead.shape) {
+                bead.at = zigzag::geom::affine_apply(m, bead.at);
+                any = true;
+            }
+        }
         for (k, blk) in self.design.blocks.iter_mut().enumerate() {
             let shapes = self
                 .design
@@ -1006,7 +1012,15 @@ impl Studio {
 
     pub fn export_to(&mut self, ext: &str, path: &Path) -> anyhow::Result<()> {
         self.plan_now();
-        let bytes = if ext == "html" {
+        let bytes = if ext == "csv" {
+            let layout = &self.design.beadwork;
+            anyhow::ensure!(
+                !layout.truncated,
+                "Placement limit reached. Increase the gap or reduce the area."
+            );
+            anyhow::ensure!(!layout.beads.is_empty(), "No visible beads to export.");
+            layout.csv().into_bytes()
+        } else if ext == "html" {
             self.worksheet_html()?.into_bytes()
         } else {
             zigzag::formats::write_format_with(
@@ -1326,7 +1340,14 @@ impl Studio {
                 || zigzag::formats::READABLE_FORMATS.contains(&e.as_str())
                 || zigzag::trace::is_image(&e)
         };
-        if let Some(p) = dropped
+        let over_composer = self.agent.composer_rect.take().is_some_and(|rect| {
+            ctx.input(|i| i.pointer.latest_pos().is_some_and(|pos| rect.contains(pos)))
+        });
+        if over_composer && !dropped.is_empty() {
+            for path in &dropped {
+                self.agent.attach_path(path, &ctx);
+            }
+        } else if let Some(p) = dropped
             .into_iter()
             .find(|p| p.extension().is_some_and(openable))
         {
@@ -2263,6 +2284,15 @@ impl Studio {
         crate::profile::mark("c:stitches");
         if sewing.is_none() {
             self.draw_bridges(&painter, rect);
+        }
+        if sewing.is_none() && self.player.is_none_or(|n| n >= self.design.stitch_count()) {
+            crate::beadwork::draw(
+                &painter,
+                rect,
+                &self.view,
+                &self.design.beadwork,
+                self.drag.as_ref(),
+            );
         }
         self.draw_isolation(&painter, rect);
         if self.view_tools.density {

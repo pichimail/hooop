@@ -208,6 +208,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
         "Production Worksheet (HTML)…",
         None,
     ));
+    export.push(Item(Action::Export("csv"), "Bead Positions (CSV)…", None));
     let kinds = vec![
         Item(Action::Kind(Kind::Fill), "Fill", plain(Key::F)),
         Item(Action::Kind(Kind::Satin), "Satin", plain(Key::S)),
@@ -629,6 +630,8 @@ impl Studio {
             | Action::FitToHoop
             | Action::CleanUp
             | Action::SimplifyDesign => !self.doc.shapes.is_empty(),
+            Action::Export("csv") => !self.design.beadwork.beads.is_empty(),
+            Action::Export("html") => has_design || !self.design.beadwork.beads.is_empty(),
             Action::Export(_) | Action::PlayPause => has_design,
             // (Only for a machine Hooop sends to.)
             Action::SendToSkitch => has_design && self.sends_direct(),

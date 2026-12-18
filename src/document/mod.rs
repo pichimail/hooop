@@ -345,7 +345,7 @@ impl Document {
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         let Ok(xml) = String::from_utf8(bytes) else {
             bail!(
-                "{} isn't a file ZigZag can open: it opens SVG, images to trace, and {} machine files",
+                "{} isn't a file Hooop can open: it opens SVG, images to trace, and {} machine files",
                 path.file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
