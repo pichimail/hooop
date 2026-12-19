@@ -1013,7 +1013,11 @@ mod tests {
         let was = h.state().doc.shapes[shape].params.kind;
         let at = h
             .get_all_by_label("Satin")
-            .find(|n| n.rect().top() > main.bottom())
+            // The Stitch panel also contains a Satin button. Match this row.
+            .find(|n| {
+                thread.y_range().contains(n.rect().center().y)
+                    && h.state().canvas_rect.contains(n.rect().center())
+            })
             .expect("the outline bar's Satin")
             .rect()
             .center();

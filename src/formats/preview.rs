@@ -45,7 +45,7 @@ impl Default for PreviewOptions {
 }
 
 pub fn write_svg(d: &Design, opt: &PreviewOptions) -> String {
-    let b = d.bounds();
+    let b = d.finished_bounds();
     let pad = 30.0;
     let (mut x0, mut y0, mut x1, mut y1) = if b.is_empty() {
         (-pad, -pad, pad, pad)
@@ -130,6 +130,15 @@ pub fn write_svg(d: &Design, opt: &PreviewOptions) -> String {
             last = run.pts.last().copied();
         }
     }
+    for bead in &d.beadwork.beads {
+        let [r, g, b] = bead.color;
+        let (x, y, radius) = (bead.at.x / 10.0, bead.at.y / 10.0, bead.diameter_mm * 0.5);
+        let _ = write!(
+            s,
+            r##"<circle cx="{x:.3}" cy="{y:.3}" r="{radius:.3}" fill="#{r:02x}{g:02x}{b:02x}" stroke="#332b22" stroke-width="0.06"/><circle cx="{x:.3}" cy="{y:.3}" r="{:.3}" fill="#332b22"/>"##,
+            radius * 0.22
+        );
+    }
     write_marks(&mut s, &opt.marks, k);
     s.push_str("</svg>\n");
     s
@@ -180,7 +189,7 @@ pub fn render_png(d: &Design, opt: &PreviewOptions, width_px: u32) -> Result<Vec
     let svg = write_svg(d, opt);
     let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).context("preview SVG")?;
     let size = tree.size();
-    let scale = width_px.clamp(64, 4096) as f32 / size.width();
+    let scale = (width_px.clamp(64, 4096) as f32 / size.width()).min(4096.0 / size.height());
     let (w, h) = (
         (size.width() * scale).ceil() as u32,
         (size.height() * scale).ceil() as u32,

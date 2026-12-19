@@ -49,13 +49,25 @@ Visit [Machines & mobile](https://hooop.vercel.app/devices/) to browse profile/h
 
 All core native design and machine-file exports run locally without paid subscriptions. The browser image trace works offline. Optional consent-based provider vision advice requires your own provider API key and may incur usage charges. Machine control and physical sewing have not been certified across different brands.
 
-## Desktop Mark & Generate (preview branch)
+## Desktop composer and beadwork
 
-Open the native Agent panel (Cmd/Ctrl-K), choose your configured Codex or Claude agent, and use the composer **+** to attach a local reference image. Select Box, Ellipse, Arrow, Pen, Lasso or Highlight; mark the desired areas and give each region an instruction. Zoom and scroll to inspect details. Undo, redo, clear or remove regions without modifying the embroidery document. Approve image sharing before sending the design prompt.
+Open **Agent** with Cmd/Ctrl-K. The two suggestion chips take into account the open design, selection, hoop, attachments and design checks. Refresh cycles through additional ideas locally. Click a chip to add an editable prompt to the draft. Use Shift-Enter for a new line and Enter to send through your configured Codex or Claude CLI.
 
-Example: "Recreate the marked flower as a 40 mm editable embroidery motif, use four thread colours, simplify thin details, preview the stitches and check the design."
+Use **+** or drop files onto the composer to attach up to four references. Click a thumbnail to view, switch or remove files. On images and designs, zoom and use Box, Ellipse, Arrow, Pen, Lasso or Highlight to mark regions and add instructions. Approve sharing in the viewer for the next turn. Attaching or refreshing alone makes no provider request.
 
-The agent receives source and marked PNGs plus region geometry and notes through the local MCP bridge. The output uses the existing editable design and stitch tools, not a flattened annotation image. Review the design, hoop fit, density, thread order and preview before exporting PES/DST or other supported formats. Image attachments are local/in-memory until shared with the configured provider; the current preview does not persist them after restarting.
+- PNG, JPEG, WebP, GIF, BMP or TIFF images up to 16 MiB each.
+- SVG artwork or PES, PEC, DST, EXP and JEF designs up to 2 MiB and 250,000 stitch points per design. SVGs use visible paths and text. Linked and embedded images are disabled.
+- UTF-8 TXT, MD, CSV or JSON briefs up to 64 KiB each.
+
+The provider can read the image previews with their marks and notes, and the full text of approved briefs. Attachments stay in memory until removed or the turn succeeds. Provider history and charges depend on your configuration.
+
+### Lay beads along a path or inside an area
+
+1. Select a visible, unlocked object and turn on **Stitch → Beadwork**. Use **Outline** on paths and borders or **Fill** inside closed areas. Holes are preserved.
+2. Choose diameter (0.5–12 mm), edge gap (0–30 mm) and color. The layout follows geometry edits and updates the count. Save the editable SVG to keep the settings. The agent can also apply them. Try “Add a row of 2 mm gold beads around the selected petals with a 0.5 mm gap, check hoop clearance and show the count.”
+3. Review crowding and hoop warnings. **Export bead positions** writes a CSV of visible bead centres in mm from the hoop centre, positive right and down. The worksheet includes a materials list and a full-size placement guide. Print at 100% and verify the 20 mm calibration line. If the planner reaches its 20,000-bead or processing limit, increase spacing or reduce the area before exporting CSV.
+
+Try [the sample neckline](examples/beadwork.svg) to see both modes. This is a guide for placing beads by hand after stitching. Machine files remain thread-only. There are no automatic bead feeder commands. The CLI accepts `.csv` alongside the usual outputs, for example `zigzag convert motif.svg -o positions.csv -o proof.png -o motif.pes`.
 
 ### Desktop preview release acceptance
 
@@ -110,7 +122,7 @@ To deploy on Vercel, import this GitHub repo and choose **Root Directory: `web`*
 
 ## Source architecture and safety
 
-The original Rust code remains intact in `src/document`, `src/stitch`, `src/formats`, `src/machine`, `src/svg.rs`, `src/design.rs`, `src/route.rs`, and the CLI implementation. The native rebrand modifies only product-facing UI text, visual design tokens, icons, packaging metadata, and distribution links. Internal `zigzag` Rust crate, CLI commands, MCP protocol and environment variables intentionally remain compatible, avoiding changes to the original engine and integrations. See [BRAND.md](BRAND.md).
+The native application uses the Rust engine in `src/document`, `src/stitch`, `src/formats`, `src/machine`, `src/svg.rs`, `src/design.rs`, `src/route.rs`, and the CLI implementation. The bead planner lives in `src/beads.rs`. It runs alongside stitch planning and uses the existing polygon engine. The project retains the `zigzag` crate, CLI and environment variable names for compatibility. See [BRAND.md](BRAND.md).
 
 Desktop updates now target this Hooop repository. Auto-update requires a legitimately signed Hooop release and appropriate published assets; an empty release feed cannot supply updates.
 

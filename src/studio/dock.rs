@@ -143,7 +143,7 @@ impl PanelId {
             PanelId::Lettering => Icon::Text,
             PanelId::Threads => Icon::Swatches,
             PanelId::Document => Icon::Page,
-            PanelId::Agent => Icon::Sparkle,
+            PanelId::Agent => Icon::Assistant,
         }
     }
 
@@ -261,7 +261,12 @@ fn config_dir() -> Option<std::path::PathBuf> {
     use std::sync::OnceLock;
     static DIR: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
-        let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+        // Windows launched from Explorer often has USERPROFILE but no HOME.
+        // Preserve the existing .config location for installations that have it.
+        let home = std::env::var_os("HOME")
+            .filter(|p| !p.is_empty())
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from)?;
         let (new, old) = if cfg!(target_os = "macos") {
             let base = home.join("Library/Application Support");
             (base.join("Hooop"), base.join("threadline"))
@@ -2476,6 +2481,7 @@ impl Studio {
         let subjects = self.subjects();
         let Some(&i) = subjects.first() else {
             stitch_type_guide(ui);
+            caption(ui, "Select a shape or path to add beadwork.");
             return;
         };
         let count = subjects.len();
@@ -2521,6 +2527,8 @@ impl Studio {
         let f = self.doc.settings.fabric();
         theme::section_break(ui);
 
+        self.bead_controls(ui, &subjects);
+        theme::section_break(ui);
         let default_width = design::default_satin_width(&self.doc.shapes[i]);
         // Only a satin needs its width (worked out once, not every frame;
         // not at all while its text is being typed, when every keystroke

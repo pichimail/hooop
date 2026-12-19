@@ -27,6 +27,7 @@ pub enum Icon {
     Send,
     ViewOptions,
     Plus,
+    Attach,
     Minus,
     ArrowUp,
     ArrowDown,
@@ -79,8 +80,9 @@ pub enum Icon {
     AnchorPoint,
     /// Three dots: more.
     More,
-    /// A four-point sparkle: the agent.
-    Sparkle,
+    /// The studio assistant.
+    Assistant,
+    Refresh,
     /// The Pen with a + or a −: Add and Delete Anchor Point.
     PenAdd,
     PenDelete,
@@ -446,25 +448,27 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, c: Color32) {
                 line(&[(0.2, 0.06), (0.2, 0.38)]);
             }
         }
-        Icon::Sparkle => {
-            // A four-point star (two thin diamonds) and a small one beside it.
-            let star = |cx: f32, cy: f32, r: f32| {
-                let t = r * 0.24;
-                closed(
-                    &[(cx, cy - r), (cx + t, cy), (cx, cy + r), (cx - t, cy)],
-                    Some(c),
-                );
-                closed(
-                    &[(cx - r, cy), (cx, cy - t), (cx + r, cy), (cx, cy + t)],
-                    Some(c),
-                );
-            };
-            star(0.42, 0.56, 0.4);
-            star(0.8, 0.2, 0.17);
+        Icon::Assistant => {
+            p.rect_stroke(
+                Rect::from_two_pos(at(0.1, 0.25), at(0.9, 0.86)),
+                side * 0.17,
+                s,
+                eframe::egui::StrokeKind::Middle,
+            );
+            line(&[(0.5, 0.25), (0.5, 0.08)]);
+            for x in [0.35, 0.65] {
+                p.circle_filled(at(x, 0.55), side * 0.073, c);
+            }
+        }
+        Icon::Refresh => {
+            arc(0.5, 0.5, 0.36, PI * 1.02, PI * 1.88);
+            arc(0.5, 0.5, 0.36, PI * 0.02, PI * 0.88);
+            line(&[(0.84, 0.14), (0.84, 0.37), (0.61, 0.37)]);
+            line(&[(0.16, 0.86), (0.16, 0.63), (0.39, 0.63)]);
         }
         Icon::More => {
-            for x in [0.2, 0.5, 0.8] {
-                p.circle_filled(at(x, 0.5), side * 0.075, c);
+            for y in [0.2, 0.5, 0.8] {
+                p.circle_filled(at(0.5, y), side * 0.075, c);
             }
         }
         Icon::Smooth => {
@@ -823,6 +827,11 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, c: Color32) {
                 line(&[(0.08, y), (0.92, y)]);
                 p.circle_filled(at(x, y), side * 0.1, c);
             }
+        }
+        Icon::Attach => {
+            let stroke = Stroke::new(w.max(1.6), c);
+            p.line_segment([at(0.5, 0.06), at(0.5, 0.94)], stroke);
+            p.line_segment([at(0.06, 0.5), at(0.94, 0.5)], stroke);
         }
         Icon::Plus => {
             line(&[(0.5, 0.15), (0.5, 0.85)]);

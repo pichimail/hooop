@@ -1,4 +1,4 @@
-//! Production worksheet: a one-page HTML summary to keep next to the machine
+//! Production worksheet with an optional hand-beading guide to keep next to the machine
 //! (picture, size, stitch count, time, and the thread for every color stop).
 
 use super::jef_data::JEF_PALETTE;
@@ -65,6 +65,46 @@ fn esc(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// A physical-size template with a registration cross, hole centres and a
+/// calibration line. Incomplete layouts must never look like a usable pattern.
+fn bead_guide(layout: &crate::beads::Layout) -> String {
+    if layout.beads.is_empty() || layout.truncated {
+        return String::new();
+    }
+    let mut bounds = crate::geom::Bounds::empty();
+    bounds.add(crate::geom::P::default());
+    for bead in &layout.beads {
+        let r = bead.diameter_mm * 5.0;
+        let delta = crate::geom::P::new(r, r);
+        bounds.add(bead.at - delta);
+        bounds.add(bead.at + delta);
+    }
+    let x = bounds.min.x / 10.0 - 4.0;
+    let y = bounds.min.y / 10.0 - 4.0;
+    let w = bounds.width() / 10.0 + 8.0;
+    let h = bounds.height() / 10.0 + 8.0;
+    let mut page = format!(
+        r##"<section class="placement">
+<h2>Bead placement guide</h2>
+<p>Print at 100% on paper that fits a {w:.1} × {h:.1} mm pattern. Turn off scaling and measure the 20 mm line before use. Align the cross with the hoop centre. Each dot marks a bead centre.</p>
+<svg xmlns="http://www.w3.org/2000/svg" width="22mm" height="3mm" viewBox="0 0 22 3" aria-label="20 mm scale check"><path d="M1 0v3M1 1.5H21M21 0v3" stroke="black" stroke-width=".18"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="{w:.3}mm" height="{h:.3}mm" viewBox="{x:.3} {y:.3} {w:.3} {h:.3}" aria-label="Bead centres">
+<path d="M-3 0H3M0 -3V3" stroke="#555" stroke-width=".15"/>"##
+    );
+    for bead in &layout.beads {
+        let [r, g, b] = bead.color;
+        let _ = write!(
+            page,
+            r##"<g transform="translate({:.3} {:.3})"><circle r="{:.3}" fill="#{r:02x}{g:02x}{b:02x}" fill-opacity=".25" stroke="#444" stroke-width=".1"/><circle r=".125"/></g>"##,
+            bead.at.x / 10.0,
+            bead.at.y / 10.0,
+            bead.diameter_mm * 0.5
+        );
+    }
+    page.push_str("</svg></section>");
+    page
+}
+
 /// The worksheet as a self-contained HTML page (preview embedded).
 pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
     use base64::Engine;
@@ -77,7 +117,7 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
     };
     let png = render_png(d, &opt, 900)?;
     let img = base64::engine::general_purpose::STANDARD.encode(png);
-    let b = d.bounds();
+    let b = d.finished_bounds();
     let stitches = d.stitch_count();
     let spm = if info.spm > 0.0 { info.spm } else { 400.0 };
     let minutes = stitches as f64 / spm + d.blocks.len().saturating_sub(1) as f64 * 0.5;
@@ -116,6 +156,30 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
             objects.join(", ")
         );
     }
+    let mut beads = String::new();
+    if !d.beadwork.beads.is_empty() {
+        let mut inventory = std::collections::BTreeMap::new();
+        for b in &d.beadwork.beads {
+            *inventory
+                .entry((b.color, (b.diameter_mm * 1000.0).round() as u32))
+                .or_insert(0usize) += 1;
+        }
+        let _ = write!(
+            beads,
+            "<h2>Hand beadwork · {} beads</h2><p>Place after stitching. Machine files contain thread only.</p>",
+            d.beadwork.beads.len()
+        );
+        if d.beadwork.truncated {
+            beads.push_str("<strong>Partial layout. Reduce bead count before finishing.</strong>");
+        }
+        for (([r, g, b], diameter), count) in inventory {
+            let _ = write!(
+                beads,
+                "<div>{count} × {} mm · #{r:02X}{g:02X}{b:02X}</div>",
+                crate::params::fmt_num(diameter as f64 / 1000.0)
+            );
+        }
+    }
     let hoop = info
         .hoop
         .as_ref()
@@ -146,10 +210,12 @@ td.n, td.r {{ font-variant-numeric: tabular-nums; }} td.r {{ text-align: right; 
 .sw {{ display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); vertical-align: -2px; margin-right: 6px; }}
 .note {{ color: var(--muted); font-size: 12px; margin-top: 14px; }}
 @media (max-width: 640px) {{ .top {{ grid-template-columns: 1fr; }} }}
-@media print {{ body {{ margin: 0; }} }}
+.placement svg {{ display: block; margin: 3mm 0; }}
+@media screen {{ .placement {{ overflow-x: auto; }} }}
+@media print {{ body {{ margin: 0; padding: 0; }} .placement {{ break-before: page; }} }}
 </style></head><body>
 <h1>{title}</h1>
-<div class="sub">Production worksheet · ZigZag</div>
+<div class="sub">Production worksheet · Hooop</div>
 <div class="top">
 <img alt="Stitch preview" src="data:image/png;base64,{img}">
 <dl>
@@ -166,9 +232,12 @@ td.n, td.r {{ font-variant-numeric: tabular-nums; }} td.r {{ text-align: right; 
 <thead><tr><th>#</th><th>Color</th><th>Brother</th><th>Janome</th><th class=r>Stitches</th><th>Sews</th></tr></thead>
 <tbody>{rows}</tbody>
 </table>
+{beads}
 <p class="note">Thread names are the nearest match in each brand's standard palette; check against your spools. Center the hoop on the design's center mark.</p>
+{guide}
 </body></html>
 "#,
+        guide = bead_guide(&d.beadwork),
         w = b.width() / 10.0,
         h = b.height() / 10.0,
         colors = d.blocks.len(),

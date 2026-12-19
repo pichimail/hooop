@@ -82,6 +82,13 @@ pub fn entry(
     ms: f64,
     result: &ToolResult,
 ) -> Value {
+    // Attachment text, notes and capability tokens must stay out of diagnostics.
+    if tool == "get_reference_image" {
+        return json!({
+            "time": iso_utc(time), "client": client, "document": document,
+            "tool": tool, "ms": (ms * 10.0).round() / 10.0, "ok": !result.is_error
+        });
+    }
     let said: Vec<&str> = result
         .content
         .iter()
@@ -117,7 +124,12 @@ fn clip(v: &Value) -> Value {
     match v {
         Value::String(s) => Value::String(clip_str(s)),
         Value::Array(a) => Value::Array(a.iter().map(clip).collect()),
-        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), clip(x))).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .filter(|(k, _)| k.as_str() != "token")
+                .map(|(k, x)| (k.clone(), clip(x)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }

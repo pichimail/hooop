@@ -17,6 +17,7 @@ Coordinates are millimetres from the hoop center (+x right, +y down). The person
 Typical flow: get_design → add_svg (any SVG artwork) and add_text (lettering) → transform_objects to size and place → set_object to choose stitch types → render_preview to look at the stitches → check_design → save, or export (machine file or html worksheet). \
 Stitch types: fill (tatami rows; areas wider than ~7 mm), satin (glossy zigzag columns 1–7 mm wide; works on strokes, and on narrow filled shapes like letters, bars and rings), run (thin running stitch for details), \
 contour (rows following the outline inward), blanket (E-stitch edge), applique (placement line, stop, tack-down, stop, satin cover) and manual (every path point is a needle point). \
+For hand beadwork, use set_object with bead_layout (outline on paths, outline or fill on areas), bead_diameter_mm, bead_gap_mm and bead_color. Check the counts, render_preview and check_design. CSV gives positions for hand finishing after stitching. Machine files do not operate bead feeders. \
 Settings can also be preset in SVG element ids, e.g. id=\"logo_fill_a=45\" or id=\"border_satin_w=2\". \
 An object is named for its id without the settings (id=\"Face_mask_fill\" is \"Face mask\"); name it to a tool by that name, by the id, or by its index. \
 list_machines and set_document's machine set a document up for a machine: its hoop, the file it reads, its shortest stitch and its lock stitches. \
@@ -211,6 +212,10 @@ pub fn tool_specs() -> Value {
                 "properties": {
                     "object": obj_schema(),
                     "kind": { "type": "string", "enum": ["fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "manual", "skip"] },
+                    "bead_layout": { "type": "string", "enum": ["outline", "fill", "off"], "description": "Hand finishing. Outline follows any path. Fill places beads inside areas, excluding holes. Off removes beads." },
+                    "bead_diameter_mm": { "type": "number", "minimum": 0.5, "maximum": 12, "description": "Physical diameter. Default 2 mm." },
+                    "bead_gap_mm": { "type": "number", "minimum": 0, "maximum": 30, "description": "Gap between bead edges. Default 0.5 mm." },
+                    "bead_color": { "type": "string", "description": "Bead color #rrggbb. Thread color is independent." },
                     "angle": { "type": ["number", "null"], "description": "Fill row direction in degrees (0 = horizontal, 90 = vertical)." },
                     "spacing_mm": { "type": ["number", "null"], "description": "Fill/contour row spacing, satin zigzag spacing, or blanket prong spacing." },
                     "length_mm": { "type": ["number", "null"], "description": "Max stitch length for fill and run." },
@@ -374,8 +379,8 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "get_reference_image",
-            "description": "Read the reference image and marked regions for the current consented in-app AI turn. Pass the per-turn token included in the user's prompt. Returns source PNG, marked PNG and normalized region notes. Does not modify the document.",
-            "inputSchema": { "type": "object", "properties": { "token": { "type": "string" } }, "required": ["token"] },
+            "description": "Read one attachment for the current approved in-app turn. Pass the token and zero-based index. Returns reference and marked previews plus region notes, or plain text. Never run inside batch.",
+            "inputSchema": { "type": "object", "properties": { "token": { "type": "string" }, "index": { "type":"integer", "minimum":0, "maximum":3 } }, "required": ["token"] },
             "annotations": { "readOnlyHint": true }
         }),
         json!({
@@ -449,8 +454,8 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "export",
-            "description": "Write a machine file: pes (Brother, Baby Lock), dst (Tajima, most commercial machines), exp (Melco, Bernina), jef (Janome), vp3 (Husqvarna Viking, Pfaff), pec, or pen (raw Skitch stream). Or html: a printable production worksheet (picture, size, time, thread list with Brother/Janome names). Without a format, the one the path ends in (.dst), or else the one the document's machine reads.",
-            "inputSchema": { "type": "object", "properties": { "format": { "type": "string", "enum": ["pes", "dst", "exp", "jef", "vp3", "pec", "pen", "html"] }, "path": { "type": "string", "description": "Absolute output path." }, "objects": { "type": "boolean", "description": "Also write PATH.objects.json beside a machine file: which object each stitch, jump and trim in it is for (the objects, and the runs of commands for each, numbered as the file has them), so a checker can name the shape behind a stitch. Not for pen or html. Default false." } }, "required": ["path"] }
+            "description": "Write a machine file: pes (Brother, Baby Lock), dst (Tajima, most commercial machines), exp (Melco, Bernina), jef (Janome), vp3 (Husqvarna Viking, Pfaff), pec, or pen (raw Skitch stream). Or csv for manual bead positions in mm from the hoop center, or html for a printable production worksheet (picture, size, time, thread list with Brother/Janome names). Without a format, the one the path ends in (.dst), or else the one the document's machine reads.",
+            "inputSchema": { "type": "object", "properties": { "format": { "type": "string", "enum": ["pes", "dst", "exp", "jef", "vp3", "pec", "pen", "html", "csv"] }, "path": { "type": "string", "description": "Absolute output path." }, "objects": { "type": "boolean", "description": "Also write PATH.objects.json beside a machine file: which object each stitch, jump and trim in it is for (the objects, and the runs of commands for each, numbered as the file has them), so a checker can name the shape behind a stitch. Not for pen, html or csv. Default false." } }, "required": ["path"] }
         }),
         json!({
             "name": "trace_image",
@@ -1026,6 +1031,16 @@ impl Studio {
             }
             Kind::Skip | Kind::Manual => {}
         }
+        if let Some(spec) = p.beads {
+            settings.insert("bead_layout".into(), json!(spec.mode.name()));
+            settings.insert("bead_diameter_mm".into(), json!(spec.diameter_mm));
+            settings.insert("bead_gap_mm".into(), json!(spec.gap_mm));
+            settings.insert("bead_color".into(), json!(hex(spec.color)));
+            settings.insert(
+                "bead_count".into(),
+                json!(self.design.beadwork.counts.get(i).copied().unwrap_or(0)),
+            );
+        }
         if kind != Kind::Skip {
             for (k, v) in [("start", p.start), ("end", p.end)] {
                 if let Some(t) = v {
@@ -1130,6 +1145,8 @@ impl Studio {
                 "width_mm": mm(b.width() / 10.0),
                 "height_mm": mm(b.height() / 10.0),
                 "stitches": total,
+                "manual_beads": self.design.beadwork.beads.len(),
+                "bead_layout_truncated": self.design.beadwork.truncated,
                 "colors": self.design.blocks.len(),
                 "trims": self.design.trim_count(),
                 "minutes": (total as f64 / SPM).ceil(),
@@ -1355,6 +1372,7 @@ impl Studio {
             },
             "undo" => {
                 if self.apply_history(crate::app::History::Undo) {
+                    self.replan_soon();
                     Ok(ToolResult::text("Undone."))
                 } else {
                     Ok(ToolResult::text("Nothing to undo."))
@@ -1398,12 +1416,14 @@ impl Studio {
                     .and_then(|e| {
                         zigzag::machine::profile::machine_format(&e)
                             .or((e == "html").then_some("html"))
+                            .or((e == "csv").then_some("csv"))
                     });
                 let fmt = match args.get("format").and_then(Value::as_str) {
                     Some(f) => Some(f),
                     None => named.or(self.machine().and_then(|p| p.format)),
                 };
                 match path {
+                    _ if fmt == Some("csv") && args["objects"] == true => Err("Object maps are for machine files only.".into()),
                     _ if fmt.is_none() => Err(
                         "format is required: the path doesn't end in one (.pes, .dst, …) and the document has no machine that says which file it reads"
                             .into(),
@@ -1411,6 +1431,9 @@ impl Studio {
                     Some(p) if p.is_absolute() => self
                         .export_to(fmt.unwrap_or(""), &p)
                         .and_then(|_| {
+                            if fmt == Some("csv") {
+                                return Ok(ToolResult::text(format!("Wrote {} manual bead positions to {}.", self.design.beadwork.beads.len(), p.display())));
+                            }
                             let mut said = format!(
                                 "Wrote {} ({} stitches).",
                                 p.display(),
@@ -1602,6 +1625,8 @@ impl Studio {
             // step and its rollback belong to the one it began in).
             let outcome = if let Some(odd) = odd {
                 Err(odd)
+            } else if tool == "get_reference_image" {
+                Err("Read attachments separately from a batch.".into())
             } else if tool == "batch"
                 || (atomic
                     && matches!(
@@ -2511,6 +2536,48 @@ impl Studio {
             }
             p.kind = Some(k);
         }
+        let details = ["bead_diameter_mm", "bead_gap_mm", "bead_color"]
+            .iter()
+            .any(|k| args.get(k).is_some());
+        if details || args.get("bead_layout").is_some() {
+            use zigzag::beads::Mode;
+            if p.locked() || p.hidden() {
+                return Err("Unlock and show this object before editing beads.".into());
+            }
+            if args["bead_layout"] == "off" {
+                if details {
+                    return Err("Remove bead settings when switching bead_layout off.".into());
+                }
+                p.beads = None;
+            } else {
+                let mut spec = p.beads.unwrap_or_default();
+                if let Some(v) = args.get("bead_layout") {
+                    spec.mode = v
+                        .as_str()
+                        .and_then(Mode::parse)
+                        .ok_or("bead_layout must be outline, fill or off")?;
+                }
+                if spec.mode == Mode::Fill && matches!(shape.geometry, Geometry::Stroke { .. }) {
+                    return Err("Bead fill needs an area. Use outline for a stroke.".into());
+                }
+                if let Some(v) = num("bead_diameter_mm")? {
+                    spec.diameter_mm = v.ok_or("bead_diameter_mm must be a number")?;
+                }
+                if let Some(v) = num("bead_gap_mm")? {
+                    spec.gap_mm = v.ok_or("bead_gap_mm must be a number")?;
+                }
+                if let Some(v) = args.get("bead_color") {
+                    spec.color = v
+                        .as_str()
+                        .and_then(parse_hex)
+                        .ok_or("bead_color must look like #rrggbb")?;
+                }
+                if !spec.valid() {
+                    return Err("Use a bead diameter of 0.5–12 mm and a gap of 0–30 mm.".into());
+                }
+                p.beads = Some(spec);
+            }
+        }
         if let Some(v) = num("angle")? {
             p.angle = v.map(crate::widgets::normalize_angle);
         }
@@ -2897,6 +2964,14 @@ impl Studio {
             self.design.blocks.len(),
             legend.join(" → ")
         );
+        let text = if self.design.beadwork.beads.is_empty() {
+            text
+        } else {
+            format!(
+                "{text} {} beads for manual placement after sewing.",
+                self.design.beadwork.beads.len()
+            )
+        };
         Ok(ToolResult {
             content: vec![Content::Image(png), Content::Text(text)],
             is_error: false,
@@ -4110,6 +4185,38 @@ mod tests {
         // Undone: the design as it was.
         assert!(!s.run_tool("undo", &json!({})).is_error);
         assert_eq!(s.doc.shapes.len(), 4);
+    }
+
+    #[test]
+    fn reference_beadwork_agent_roundtrip_preview_export_and_undo() {
+        let mut s = Studio::with_file(None, None);
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><path id="vine" d="M10 20H30" stroke="red" fill="none"/></svg>"#;
+        ok(s.run_tool("add_svg", &json!({"svg":svg})));
+        let stitches = s.design.stitch_count();
+        for bad in [
+            json!({"object":0,"bead_layout":"fill"}),
+            json!({"object":0,"bead_gap_mm":-1}),
+            json!({"object":0,"bead_color":"bogus"}),
+            json!({"object":0,"bead_diameter_mm":0}),
+        ] {
+            assert!(s.run_tool("set_object", &bad).is_error);
+            assert!(s.doc.shapes[0].params.beads.is_none());
+        }
+        let r = ok(s.run_tool("set_object", &json!({"object":"vine","bead_layout":"outline","bead_diameter_mm":1.5,"bead_gap_mm":0.5,"bead_color":"#1a489c"})));
+        assert_eq!(r["settings"]["bead_count"], 10);
+        assert_eq!(s.design.stitch_count(), stitches);
+        assert!(text(&s.run_tool("render_preview", &json!({}))).contains("10 beads"));
+        let path = std::env::temp_dir().join(format!("hooop-beads-{}.csv", std::process::id()));
+        let out = s.run_tool("export", &json!({"path":path}));
+        assert!(!out.is_error, "{out:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 11);
+        let _ = std::fs::remove_file(path);
+        ok(s.run_tool("transform_objects", &json!({"objects":[0],"width_mm":40})));
+        assert_eq!(s.design.beadwork.beads.len(), 20);
+        ok(s.run_tool("set_object", &json!({"object":0,"bead_layout":"off"})));
+        assert!(s.design.beadwork.beads.is_empty());
+        ok(s.run_tool("undo", &json!({})));
+        assert_eq!(s.design.beadwork.beads.len(), 20);
     }
 
     #[test]

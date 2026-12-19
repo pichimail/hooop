@@ -591,6 +591,53 @@ pub fn check(
         })
     };
 
+    if design.beadwork.truncated {
+        add(
+            None,
+            Level::Error,
+            "Bead placement limit reached. Increase the gap or reduce the area before exporting."
+                .into(),
+        );
+    }
+    if design.beadwork.skipped > 0 {
+        add(
+            None,
+            Level::Info,
+            format!(
+                "Omitted {} overlapping bead positions.",
+                design.beadwork.skipped
+            ),
+        );
+    }
+    if let Some(hoop) = hoop_mm {
+        let outside = design
+            .beadwork
+            .beads
+            .iter()
+            .filter(|b| b.outside(hoop))
+            .count();
+        if outside > 0 {
+            add(
+                None,
+                Level::Warning,
+                format!(
+                    "{outside} bead positions extend beyond the hoop. Move the design or reduce bead size."
+                ),
+            );
+        }
+    }
+    for (i, s) in shapes.iter().enumerate() {
+        if s.params.beads.is_some()
+            && !s.params.hidden()
+            && design.beadwork.counts.get(i).copied().unwrap_or(0) == 0
+        {
+            add(
+                Some(i),
+                Level::Warning,
+                "No beads fit. Try a smaller diameter or switch to Outline.".into(),
+            );
+        }
+    }
     // Travel that shows: running stitch over stitches already sewn, with
     // nothing sewn later to cover it. (The planner keeps travel out of
     // sight; this is what it couldn't, measured from the stitches.)

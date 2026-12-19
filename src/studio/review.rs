@@ -1783,6 +1783,7 @@ impl Studio {
             copy: false,
         };
         self.paint_stitches_in(&p, body, view, d, &opts, slot, generation);
+        crate::beadwork::draw(&p, body, view, &d.beadwork, None);
     }
 
     /// A turn's versions side by side: the original first, then each the

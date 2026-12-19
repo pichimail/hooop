@@ -99,12 +99,22 @@ impl Studio {
                     ui.separator();
                     if ui
                         .add_enabled(
-                            !self.design.blocks.is_empty(),
+                            !self.design.blocks.is_empty()
+                                || !self.design.beadwork.beads.is_empty(),
                             egui::Button::new("Production Worksheet (HTML)…"),
                         )
                         .clicked()
                     {
                         self.run_action(Action::Export("html"));
+                    }
+                    if !self.design.beadwork.beads.is_empty() {
+                        if ui.button("Bead Positions (CSV)…").clicked() {
+                            self.run_action(Action::Export("csv"));
+                        }
+                        caption(
+                            ui,
+                            "Machine files contain thread only. Place beads by hand after sewing.",
+                        );
                     }
                 });
                 let view = icon_button(ui, Icon::ViewOptions, "View Options", false, 28.0);
@@ -319,7 +329,7 @@ impl Studio {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 ui.add_space(10.0);
                 let on = self.agent_showing();
-                let r = icon_button(ui, Icon::Sparkle, "Agent", on, 30.0).on_hover_text(format!(
+                let r = icon_button(ui, Icon::Assistant, "Agent", on, 30.0).on_hover_text(format!(
                     "{} (Cmd+K){}",
                     self.agent.kind.name(),
                     if self.agent.running() {

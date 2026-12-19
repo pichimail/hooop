@@ -817,13 +817,21 @@ pub fn draw_hoop(
     let s = Stroke::new(1.0, Color32::from_black_alpha(40));
     painter.line_segment([c - Vec2::new(8.0, 0.0), c + Vec2::new(8.0, 0.0)], s);
     painter.line_segment([c - Vec2::new(0.0, 8.0), c + Vec2::new(0.0, 8.0)], s);
-    painter.text(
-        r.left_top() + Vec2::new(2.0, -6.0),
-        egui::Align2::LEFT_BOTTOM,
-        label,
-        egui::FontId::proportional(11.0),
-        if over { p.error } else { p.secondary },
-    );
+    // Keep the entire caption on the desk when the zoomed hoop extends
+    // past the left edge. Hide it when there is no room above the fabric.
+    let visible = rect.intersect(painter.clip_rect());
+    if r.top() >= visible.top() + 21.0 && r.intersects(visible) {
+        let caption = painter.layout_no_wrap(
+            label.to_owned(),
+            egui::FontId::proportional(11.0),
+            if over { p.error } else { p.secondary },
+        );
+        let x = (r.left() + 2.0).max(visible.left() + 6.0);
+        if x + caption.size().x <= visible.right() {
+            let pos = egui::pos2(x, r.top() - 6.0 - caption.size().y);
+            painter.galley(pos, caption, p.secondary);
+        }
+    }
 }
 
 /// For a selected satin: its two rails and a few stitch directions, so you can

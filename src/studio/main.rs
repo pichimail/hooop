@@ -9,6 +9,7 @@ mod agent_log;
 mod app;
 mod app_icon;
 mod backing;
+mod beadwork;
 mod brush;
 mod build_tools;
 mod canvas;
