@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7 — 2026-12-19
+
+- Dynamic bead outline and fill placement, calibrated spacing and bead CSV export.
+- Ghost attachment control, previews and image viewer in the desktop AI composer.
+- Refreshable prompt chips and contextual follow-up suggestions.
+- Local desktop build publishing and [web changelog](https://hooop.vercel.app/changelog/).
+
 ## 0.1.6 — 2026-11-19
 
 - Satin lettering is read stroke by stroke, with Corners (Cut, Auto or
